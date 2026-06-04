@@ -1,0 +1,1496 @@
+This is a genuinely ambitious blueprint. I'll now build a comprehensive, well-structured interactive guide for you.Here's the complete production blueprint. Click any phase in the diagram above for a deep-dive. Below is the full guide.
+🎬
+ AI YouTube Shorts Factory — Complete Production Blueprint
+PHASE 1 — Environment Setup
+Goal
+Create a clean, isolated, reproducible Python environment that all 15 phases share. This is the foundation every other phase depends on.
+System Requirements
+Component
+Minimum
+Recommended
+OS
+Ubuntu 22.04 / Windows 11 WSL2 / macOS 13
+Ubuntu 24.04 LTS
+Python
+3.10
+3.11
+RAM
+8 GB
+16–32 GB
+Storage
+50 GB
+200 GB SSD
+GPU
+Optional
+NVIDIA RTX 3060+ (for local TTS/Avatar)
+Node.js
+18+
+20 LTS
+Directory Structure
+shorts-factory/
+├
+──
+ phases/
+│   
+├
+──
+ p02_trends/
+│   
+├
+──
+ p03_scoring/
+│   
+├
+──
+ p04_scripts/
+│   
+├
+──
+ p05_dialogue/
+│   
+├
+──
+ p06_voice/
+│   
+├
+──
+ p07_avatar/
+│   
+├
+──
+ p08_video/
+│   
+├
+──
+ p09_captions/
+│   
+├
+──
+ p10_metadata/
+│   
+├
+──
+ p11_upload/
+│   └── p12_analytics/
+├
+──
+ assets/
+│   
+├
+──
+ characters/
+│   
+├
+──
+ music/
+│   └── fonts/
+├
+──
+ data/
+│   
+├
+──
+ topics/
+│   
+├
+──
+ scripts/
+│   
+├
+──
+ audio/
+│   
+├
+──
+ video/
+│   
+├
+──
+ thumbnails/
+│   └── analytics/
+├
+──
+ logs/
+├
+──
+ config/
+│   
+├
+──
+ .env
+│   └── settings.yaml
+├
+──
+ orchestration/
+│   └── master_pipeline.py
+├
+──
+ docker/
+│   └── Dockerfile
+├
+──
+ requirements.txt
+└── README.md
+Installation Commands
+# 1. Clone / create project
+mkdir shorts-factory && cd shorts-factory
+# 2. Python virtual environment
+python3.11 -m venv .venv
+source .venv/bin/activate  # Linux/macOS
+# .venv\Scripts\activate   # Windows
+# 3. Core dependencies
+pip install \
+  openai anthropic google-generativeai \
+  requests httpx beautifulsoup4 feedparser \
+  moviepy ffmpeg-python pillow \
+  pydantic python-dotenv pyyaml \
+  schedule celery redis \
+  google-api-python-client google-auth-oauthlib \
+  elevenlabs edge-tts \
+  whisper openai-whisper \
+  pandas numpy tqdm rich
+# 4. FFmpeg (must be installed system-wide)
+# Ubuntu:
+sudo apt install ffmpeg
+# macOS:
+brew install ffmpeg
+# Windows: download from https://ffmpeg.org and add to PATH
+# 5. Node.js (for n8n)
+curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+sudo apt install -y nodejs
+# 6. n8n (workflow orchestration)
+npm install -g n8n
+# 7. Verify
+python --version       # 3.11.x
+ffmpeg -version        # 6.x+
+node --version         # 20.x
+n8n --version          # 1.x
+.env Configuration
+# === AI MODELS ===
+OPENAI_API_KEY=sk-...
+ANTHROPIC_API_KEY=sk-ant-...
+GEMINI_API_KEY=AIza...
+# === VOICE ===
+ELEVENLABS_API_KEY=...
+ELEVENLABS_VOICE_A=...   # Character A voice ID
+ELEVENLABS_VOICE_B=...   # Character B voice ID
+# === YOUTUBE ===
+YOUTUBE_CLIENT_ID=...
+YOUTUBE_CLIENT_SECRET=...
+YOUTUBE_CHANNEL_ID=UCxxx...
+# === REDDIT (for trends) ===
+REDDIT_CLIENT_ID=...
+REDDIT_CLIENT_SECRET=...
+REDDIT_USER_AGENT=ShortsBot/1.0
+# === SERPAPI (for Google Trends) ===
+SERPAPI_KEY=...
+# === PATHS ===
+DATA_DIR=./data
+LOG_DIR=./logs
+ASSETS_DIR=./assets
+settings.yaml
+video:
+  width: 1080
+  height: 1920
+  fps: 30
+  duration_min: 30
+  duration_max: 60
+  format: mp4
+content:
+  topics_per_run: 10
+  top_topics_selected: 3
+  language: "en"   # or "hinglish"
+  style: "conversational"
+schedule:
+  videos_per_day: 2
+  upload_time: "10:00"
+  timezone: "Asia/Kolkata"
+characters:
+  A:
+    name: "Alex"
+    role: "curious_beginner"
+    voice_id: "${ELEVENLABS_VOICE_A}"
+  B:
+    name: "Sam"
+    role: "expert_explainer"
+    voice_id: "${ELEVENLABS_VOICE_B}"
+Testing Phase 1
+python -c "
+import openai, moviepy, PIL, requests
+print('
+✅
+ All core imports OK')
+import subprocess
+r = subprocess.run(['ffmpeg','-version'], capture_output=True)
+print('
+✅
+ FFmpeg:', r.stdout.decode().split('\n')[0])
+"
+PHASE 2 — Trend Research Automation
+Goal
+Automatically discover the top trending AI/ML topics from multiple sources every day, outputting a ranked list of raw topic candidates.
+Data Sources
+Source
+Method
+Free Tier
+Reddit (r/MachineLearning, r/artificial)
+PRAW API
+✅
+ Yes
+Google Trends
+SerpAPI / pytrends
+✅
+ / $50/mo
+YouTube trending
+YouTube Data API v3
+✅
+ 10k units/day
+ArXiv papers
+RSS Feed
+✅
+ Yes
+HackerNews
+Algolia API
+✅
+ Yes
+Twitter/X
+RapidAPI
+⚠️
+ Paid
+Implementation
+# phases/p02_trends/trend_scraper.py
+import praw, feedparser, requests, json
+from datetime import datetime, timedelta
+from pathlib import Path
+class TrendScraper:
+    def __init__(self, config):
+        self.config = config
+        self.reddit = praw.Reddit(
+            client_id=config["REDDIT_CLIENT_ID"],
+            client_secret=config["REDDIT_CLIENT_SECRET"],
+            user_agent=config["REDDIT_USER_AGENT"]
+        )
+        self.output_dir = Path("data/topics")
+        self.output_dir.mkdir(parents=True, exist_ok=True)
+    def scrape_reddit(self, subreddits=None, limit=20):
+        if subreddits is None:
+            subreddits = ["MachineLearning","artificial","OpenAI",
+                          "LocalLLaMA","AIAssistants","ChatGPT"]
+        results = []
+        for sub in subreddits:
+            for post in self.reddit.subreddit(sub).hot(limit=limit):
+                results.append({
+                    "source": f"reddit/{sub}",
+                    "title": post.title,
+                    "score": post.score,
+                    "comments": post.num_comments,
+                    "url": post.url,
+                    "created": datetime.fromtimestamp(post.created_utc).isoformat()
+                })
+        return results
+    def scrape_arxiv(self, query="artificial intelligence", max_results=10):
+        url = f"https://export.arxiv.org/api/query?search_query=ti:{query}&start=0&max_results={max_results}&sortBy=submittedDate"
+        feed = feedparser.parse(url)
+        return [{
+            "source": "arxiv",
+            "title": entry.title,
+            "summary": entry.summary[:300],
+            "url": entry.link,
+            "created": entry.published
+        } for entry in feed.entries]
+    def scrape_hackernews(self, tag="ai", limit=20):
+        url = f"https://hn.algolia.com/api/v1/search?tags={tag}&hitsPerPage={limit}"
+        r = requests.get(url, timeout=10)
+        hits = r.json().get("hits", [])
+        return [{
+            "source": "hackernews",
+            "title": h.get("title",""),
+            "score": h.get("points", 0),
+            "comments": h.get("num_comments", 0),
+            "url": h.get("url",""),
+            "created": h.get("created_at","")
+        } for h in hits]
+    def run(self):
+        all_topics = []
+        all_topics.extend(self.scrape_reddit())
+        all_topics.extend(self.scrape_arxiv())
+        all_topics.extend(self.scrape_hackernews())
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M")
+        output_file = self.output_dir / f"raw_topics_{timestamp}.json"
+        with open(output_file, "w") as f:
+            json.dump(all_topics, f, indent=2)
+        print(f"
+✅
+ Scraped {len(all_topics)} topics 
+→
+ {output_file}")
+        return str(output_file)
+Expected Output
+[
+  {
+    "source": "reddit/MachineLearning",
+    "title": "GPT-4o fine-tuning is now available for everyone",
+    "score": 2847,
+    "comments": 312,
+    "url": "https://...",
+    "created": "2026-05-29T08:12:00"
+  }
+]
+PHASE 3 — Topic Scoring & Filtering
+Goal
+Take the raw topic list and score each one for virality potential, educational value, and beginner-friendliness. Output a ranked shortlist of 3–5 topics per run.
+Scoring Algorithm
+# phases/p03_scoring/topic_scorer.py
+import json, re
+from openai import OpenAI
+from pathlib import Path
+SCORING_PROMPT = """
+You are a viral YouTube Shorts content strategist specializing in AI education.
+Score the following topic for a 30-60s educational AI/ML Short targeted at beginners.
+Topic: "{topic}"
+Score each dimension 1-10:
+1. VIRALITY - Is this trending, surprising, or shareable?
+2. BEGINNER_APPEAL - Can a complete beginner understand it in 60s?
+3. EDUCATIONAL_VALUE - Does it teach something genuinely useful?
+4. HOOK_POTENTIAL - Can it start with a hook that stops scrollers?
+5. DIALOGUE_FIT - Does it work as a 2-person Q&A conversation?
+Return ONLY valid JSON:
+{{
+  "topic": "...",
+  "virality": 8,
+  "beginner_appeal": 7,
+  "educational_value": 9,
+  "hook_potential": 8,
+  "dialogue_fit": 9,
+  "composite_score": 8.2,
+  "hook_idea": "Did you know your phone can run AI models locally?",
+  "reject_reason": null
+}}
+If composite_score < 6.0, set reject_reason to a brief explanation.
+"""
+class TopicScorer:
+    def __init__(self, api_key):
+        self.client = OpenAI(api_key=api_key)
+        self.output_dir = Path("data/topics")
+    def score_topic(self, topic_title):
+        response = self.client.chat.completions.create(
+            model="gpt-4o-mini",  # cheap + fast for scoring
+            messages=[{
+                "role": "user",
+                "content": SCORING_PROMPT.format(topic=topic_title)
+            }],
+            response_format={"type": "json_object"},
+            temperature=0.3
+        )
+        return json.loads(response.choices[0].message.content)
+    def filter_and_rank(self, raw_topics_file, top_n=5):
+        with open(raw_topics_file) as f:
+            topics = json.load(f)
+        scored = []
+        for item in topics[:30]:  # limit API calls
+            result = self.score_topic(item["title"])
+            if result.get("reject_reason") is None:
+                result["original"] = item
+                scored.append(result)
+        scored.sort(key=lambda x: x["composite_score"], reverse=True)
+        top = scored[:top_n]
+        output_file = self.output_dir / "selected_topics.json"
+        with open(output_file, "w") as f:
+            json.dump(top, f, indent=2)
+        print(f"
+✅
+ Selected {len(top)} topics")
+        for t in top:
+            print(f"  {t['composite_score']:.1f} — {t['topic'][:60]}")
+        return str(output_file)
+PHASE 4 — AI Script Generation
+Goal
+For each selected topic, generate a complete 30–60 second YouTube Shorts script with hook, body, and CTA.
+Script Structure
+[HOOK — 3-5 seconds]
+Surprising statement or question to stop the scroll
+[INTRO — 3-5 seconds]  
+Set up the problem/topic
+[BODY — 20-40 seconds]
+Core explanation via dialogue
+[TAKEAWAY — 5 seconds]
+One memorable line
+[CTA — 3-5 seconds]
+Subscribe / comment hook
+Implementation
+# phases/p04_scripts/script_generator.py
+SCRIPT_PROMPT = """
+You are a viral YouTube Shorts scriptwriter for AI/ML educational content.
+Write a complete script for a {duration}-second YouTube Short.
+Topic: {topic}
+Hook idea: {hook_idea}
+Style: Fast-paced, beginner-friendly, {language}
+Format: Two characters — Alex (beginner) and Sam (expert)
+RULES:
+- Start with the hook immediately, no intro music wait
+- Alex asks ONE clear question per exchange
+- Sam explains in simple words (max 8th grade level)
+- Use analogies to everyday things
+- No jargon without instant explanation
+- End with a curiosity hook ("Follow for Part 2" or a cliffhanger fact)
+- Total word count: {word_count} words (~{duration}s at 150 wpm)
+OUTPUT FORMAT — valid JSON only:
+{{
+  "title": "Short, punchy title",
+  "hook": "Opening line text",
+  "script": [
+    {{"character": "SAM", "line": "Did you know..."}},
+    {{"character": "ALEX", "line": "Wait, seriously?"}},
+    ...
+  ],
+  "cta": "Follow for more AI secrets!",
+  "tags": ["AI", "MachineLearning", "TechTips"],
+  "duration_estimate": 45
+}}
+"""
+class ScriptGenerator:
+    def __init__(self, api_key, model="gpt-4o"):
+        self.client = OpenAI(api_key=api_key)
+        self.model = model
+        self.output_dir = Path("data/scripts")
+        self.output_dir.mkdir(parents=True, exist_ok=True)
+    def generate(self, topic_data, duration=45, language="English"):
+        word_count = int(duration * 2.5)  # ~150wpm
+        prompt = SCRIPT_PROMPT.format(
+            topic=topic_data["topic"],
+            hook_idea=topic_data["hook_idea"],
+            duration=duration,
+            word_count=word_count,
+            language=language
+        )
+        response = self.client.chat.completions.create(
+            model=self.model,
+            messages=[{"role": "user", "content": prompt}],
+            response_format={"type": "json_object"},
+            temperature=0.8
+        )
+        script = json.loads(response.choices[0].message.content)
+        
+        # Save
+        slug = re.sub(r'[^a-z0-9]+', '_', script["title"].lower())[:40]
+        out = self.output_dir / f"{slug}.json"
+        with open(out, "w") as f:
+            json.dump(script, f, indent=2)
+        
+        print(f"
+✅
+ Script: {script['title']} ({script['duration_estimate']}s)")
+        return str(out)
+Example Output
+{
+  "title": "Your Phone Can Run AI Without Internet",
+  "hook": "Your phone is hiding a secret AI that works with no internet.",
+  "script": [
+    {"character": "SAM", "line": "Your phone is hiding a secret AI — and it works with zero internet."},
+    {"character": "ALEX", "line": "Wait, my phone has its own AI?"},
+    {"character": "SAM", "line": "Yep. It's called an on-device model — tiny AI that runs right on your chip."},
+    {"character": "ALEX", "line": "Why would I want that instead of ChatGPT?"},
+    {"character": "SAM", "line": "Privacy. Speed. No data leaving your device. Apple Intelligence, Gemini Nano — they're already in your pocket."},
+    {"character": "ALEX", "line": "That's actually wild."},
+    {"character": "SAM", "line": "And the models are only getting smarter. Follow — next video I'll show you how to run one yourself."}
+  ],
+  "cta": "Follow for the hands-on tutorial!",
+  "tags": ["AI", "OnDeviceAI", "GeminiNano", "AppleIntelligence"],
+  "duration_estimate": 38
+}
+PHASE 5 — Conversational Dialogue Generation
+Goal
+Take the raw script and enrich it with timing, emotion cues, pauses, and emphasis markers that voice and animation phases will consume.
+# phases/p05_dialogue/dialogue_enricher.py
+ENRICHMENT_PROMPT = """
+You are an audio director preparing a script for TTS voice synthesis.
+Add timing and emotion metadata to each line for natural speech.
+Input script lines:
+{lines}
+For each line, output JSON with:
+- "character": "ALEX" or "SAM"  
+- "text": original text
+- "emotion": one of [excited, curious, calm, surprised, enthusiastic, thoughtful]
+- "speed": one of [slow, normal, fast] — for pacing
+- "pause_after": seconds to pause after this line (0.0 to 1.5)
+- "emphasis_words": list of words to stress
+Return a JSON array only.
+"""
+def enrich_dialogue(script_file, api_key):
+    with open(script_file) as f:
+        script = json.load(f)
+    
+    client = OpenAI(api_key=api_key)
+    lines_text = json.dumps(script["script"], indent=2)
+    
+    response = client.chat.completions.create(
+        model="gpt-4o-mini",
+        messages=[{"role": "user", 
+                   "content": ENRICHMENT_PROMPT.format(lines=lines_text)}],
+        response_format={"type": "json_object"},
+        temperature=0.4
+    )
+    
+    enriched = json.loads(response.choices[0].message.content)
+    script["enriched_dialogue"] = enriched
+    
+    with open(script_file, "w") as f:
+        json.dump(script, f, indent=2)
+    
+    return script_file
+PHASE 6 — Voice Generation (TTS)
+Goal
+Generate natural-sounding voiceovers for each character line and merge them into a single timed audio track.
+Tool Options
+Tool
+Quality
+Cost
+Notes
+ElevenLabs
+⭐⭐⭐⭐⭐
+$5/mo Starter
+Best quality, highly recommended
+OpenAI TTS
+⭐⭐⭐⭐
+$15/1M chars
+Fast, reliable, good quality
+Edge-TTS (Microsoft)
+⭐⭐⭐
+Free
+Surprisingly good, zero cost
+Coqui TTS
+⭐⭐⭐
+Free (local)
+Open-source, needs GPU
+Fish Audio
+⭐⭐⭐⭐
+Free tier
+Good multilingual
+Implementation
+# phases/p06_voice/voice_generator.py
+from elevenlabs import ElevenLabs, VoiceSettings
+from pathlib import Path
+import asyncio, edge_tts, json
+from pydub import AudioSegment
+class VoiceGenerator:
+    def __init__(self, config):
+        self.config = config
+        self.el = ElevenLabs(api_key=config["ELEVENLABS_API_KEY"])
+        self.output_dir = Path("data/audio")
+        self.output_dir.mkdir(parents=True, exist_ok=True)
+    def generate_elevenlabs(self, text, voice_id, emotion, output_path):
+        stability = {"calm": 0.8, "excited": 0.4, "curious": 0.6}.get(emotion, 0.6)
+        style = {"excited": 0.8, "enthusiastic": 0.7, "calm": 0.2}.get(emotion, 0.4)
+        audio = self.el.text_to_speech.convert(
+            voice_id=voice_id,
+            text=text,
+            model_id="eleven_turbo_v2_5",  # fastest + cheapest
+            voice_settings=VoiceSettings(
+                stability=stability,
+                similarity_boost=0.75,
+                style=style,
+                use_speaker_boost=True
+            )
+        )
+        with open(output_path, "wb") as f:
+            for chunk in audio:
+                f.write(chunk)
+        return output_path
+    async def generate_edge_tts(self, text, character, output_path):
+        # Free fallback
+        voice = "en-US-AriaNeural" if character == "SAM" else "en-US-GuyNeural"
+        communicate = edge_tts.Communicate(text, voice)
+        await communicate.save(str(output_path))
+        return output_path
+    def merge_audio_track(self, script_file):
+        """Merge all character lines into one audio file with pauses."""
+        with open(script_file) as f:
+            script = json.load(f)
+        slug = Path(script_file).stem
+        combined = AudioSegment.empty()
+        segment_timings = []  # for subtitle sync
+        current_time = 0
+        for i, line in enumerate(script.get("enriched_dialogue", script["script"])):
+            char = line["character"]
+            text = line["text"] if "text" in line else line["line"]
+            pause = line.get("pause_after", 0.5)
+            voice_id = self.config[f"ELEVENLABS_VOICE_{char[-1]}"]
+            audio_path = self.output_dir / f"{slug}_line_{i:03d}.mp3"
+            self.generate_elevenlabs(text, voice_id, 
+                                     line.get("emotion","calm"), audio_path)
+            
+            segment = AudioSegment.from_mp3(audio_path)
+            segment_timings.append({
+                "start": current_time / 1000,
+                "end": (current_time + len(segment)) / 1000,
+                "character": char,
+                "text": text
+            })
+            combined += segment
+            combined += AudioSegment.silent(duration=int(pause * 1000))
+            current_time += len(segment) + int(pause * 1000)
+        out_path = self.output_dir / f"{slug}_full_audio.mp3"
+        combined.export(str(out_path), format="mp3", bitrate="192k")
+        
+        # Save timings for subtitle sync
+        timings_path = self.output_dir / f"{slug}_timings.json"
+        with open(timings_path, "w") as f:
+            json.dump(segment_timings, f, indent=2)
+        print(f"
+✅
+ Audio: {out_path} ({len(combined)/1000:.1f}s)")
+        return str(out_path), str(timings_path)
+PHASE 7 — AI Character / Avatar Generation
+Goal
+Generate or animate two talking character avatars that lip-sync to the audio. This is the most compute-intensive phase.
+Tool Options by Budget
+Approach
+Tool
+Cost
+Quality
+Static images + zoom
+Canva API / Pillow
+Free
+⭐⭐
+Animated PNG / Lottie
+LottieFiles API
+Free
+⭐⭐⭐
+AI talking head
+D-ID API
+$5.99/mo
+⭐⭐⭐⭐
+AI talking head
+HeyGen API
+$24/mo
+⭐⭐⭐⭐⭐
+Open-source lip-sync
+SadTalker (local)
+Free (GPU)
+⭐⭐⭐⭐
+Cartoon avatar
+Ready Player Me + Blender
+Free
+⭐⭐⭐
+Recommended: D-ID (best price/quality for automation)
+# phases/p07_avatar/avatar_generator.py
+import requests, json, time
+from pathlib import Path
+class DIDGenerator:
+    def __init__(self, api_key):
+        self.api_key = api_key
+        self.base_url = "https://api.d-id.com"
+        self.headers = {
+            "Authorization": f"Basic {api_key}",
+            "Content-Type": "application/json"
+        }
+        self.output_dir = Path("data/video/avatars")
+        self.output_dir.mkdir(parents=True, exist_ok=True)
+    def create_talking_video(self, audio_path, character="A"):
+        # Use your custom character image
+        image_url = self.get_character_image_url(character)
+        
+        # Create talk
+        payload = {
+            "source_url": image_url,
+            "script": {
+                "type": "audio",
+                "audio_url": self.upload_audio(audio_path)
+            },
+            "config": {
+                "fluent": True,
+                "pad_audio": 0.0,
+                "stitch": True
+            }
+        }
+        r = requests.post(f"{self.base_url}/talks", 
+                         json=payload, headers=self.headers)
+        talk_id = r.json()["id"]
+        
+        # Poll for completion
+        return self.poll_video(talk_id, character)
+    def poll_video(self, talk_id, character, max_wait=120):
+        for _ in range(max_wait // 5):
+            time.sleep(5)
+            r = requests.get(f"{self.base_url}/talks/{talk_id}", 
+                            headers=self.headers)
+            data = r.json()
+            if data["status"] == "done":
+                video_url = data["result_url"]
+                return self.download_video(video_url, talk_id, character)
+            elif data["status"] == "error":
+                raise Exception(f"D-ID error: {data}")
+        raise TimeoutError("Avatar generation timed out")
+    def get_character_image_url(self, character):
+        # Return your pre-uploaded character image URL
+        images = {
+            "A": "https://your-cdn.com/character_a.png",
+            "B": "https://your-cdn.com/character_b.png"
+        }
+        return images.get(character, images["A"])
+Free Alternative: Animated PNG + Blur Background
+# phases/p07_avatar/simple_avatar.py
+# Fallback for zero budget
+from moviepy.editor import *
+from PIL import Image
+import numpy as np
+def create_simple_avatar_clip(audio_path, character_img, duration):
+    """
+    Simple approach: character image with speaking animation
+    (subtle scale pulse to simulate talking)
+    """
+    img = ImageClip(character_img, duration=duration)
+    img = img.resize(height=600)
+    
+    # Pulse animation to simulate talking
+    def scale_fn(t):
+        import math
+        pulse = 1 + 0.02 * math.sin(t * 8)  # subtle pulse
+        return pulse
+    
+    animated = img.resize(lambda t: (
+        int(img.w * scale_fn(t)),
+        int(img.h * scale_fn(t))
+    ))
+    
+    audio = AudioFileClip(audio_path)
+    return animated.set_audio(audio)
+PHASE 8 — Automated Video Editing
+Goal
+Combine character avatars, background, music, and audio into a complete 9:16 vertical video ready for Shorts.
+Video Layout
+┌─────────────────┐  1080×1920
+│   Background    │
+│   (gradient /   │
+│    AI visuals)  │
+│                 │
+│  ┌───┐   ┌───┐  │
+│  │ A │   │ B │  │  Characters (side by side)
+│  └───┘   └───┘  │
+│                 │
+│  
+████████████
+   
+│
+  Subtitles (bottom third)
+│                 │
+│  
+♪
+ Background   
+│
+  Music bar (optional)
+└─────────────────┘
+Implementation
+# phases/p08_video/video_editor.py
+from moviepy.editor import *
+from moviepy.video.fx.all import *
+import numpy as np
+from pathlib import Path
+import json
+class VideoEditor:
+    def __init__(self, config):
+        self.w = 1080
+        self.h = 1920
+        self.fps = 30
+        self.output_dir = Path("data/video/final")
+        self.output_dir.mkdir(parents=True, exist_ok=True)
+    def create_background(self, duration, style="gradient"):
+        """Create animated gradient background."""
+        def make_frame(t):
+            frame = np.zeros((self.h, self.w, 3), dtype=np.uint8)
+            # Animated gradient
+            progress = t / duration
+            r = int(10 + 20 * np.sin(progress * np.pi))
+            g = int(5 + 15 * np.sin(progress * np.pi + 1))
+            b = int(30 + 40 * np.sin(progress * np.pi + 2))
+            
+            for y in range(self.h):
+                ratio = y / self.h
+                frame[y, :] = [
+                    int(r + (20 - r) * ratio),
+                    int(g + (10 - g) * ratio),
+                    int(b + (80 - b) * ratio)
+                ]
+            return frame
+        return VideoClip(make_frame, duration=duration).set_fps(self.fps)
+    def compose_video(self, script_file, audio_path, 
+                      avatar_a_path, avatar_b_path, timings_file):
+        with open(script_file) as f:
+            script = json.load(f)
+        with open(timings_file) as f:
+            timings = json.load(f)
+        audio = AudioFileClip(audio_path)
+        duration = audio.duration
+        slug = Path(script_file).stem
+        # Background
+        bg = self.create_background(duration)
+        # Character clips
+        char_a = VideoFileClip(avatar_a_path).resize(width=480)
+        char_b = VideoFileClip(avatar_b_path).resize(width=480)
+        # Position characters
+        char_a = char_a.set_position((40, self.h - char_a.h - 300))
+        char_b = char_b.set_position((self.w - char_b.w - 40, 
+                                       self.h - char_b.h - 300))
+        # Highlight active speaker
+        clips = [bg]
+        for timing in timings:
+            active_char = timing["character"]
+            start = timing["start"]
+            end = timing["end"]
+            if active_char == "ALEX":
+                highlight = char_a.subclip(start, end)
+                dim = char_b.subclip(start, end).fl_image(
+                    lambda f: (f * 0.5).astype("uint8"))
+            else:
+                highlight = char_b.subclip(start, end)
+                dim = char_a.subclip(start, end).fl_image(
+                    lambda f: (f * 0.5).astype("uint8"))
+        # Simple composite (full clips, speaker highlighting via brightness)
+        clips.extend([char_a, char_b])
+        
+        # Compose
+        final = CompositeVideoClip(clips, size=(self.w, self.h))
+        final = final.set_audio(audio)
+        # Add background music
+        bgm_path = "assets/music/chill_tech.mp3"
+        if Path(bgm_path).exists():
+            bgm = AudioFileClip(bgm_path).volumex(0.08)
+            bgm = bgm.subclip(0, duration)
+            mixed = CompositeAudioClip([audio, bgm])
+            final = final.set_audio(mixed)
+        out_path = self.output_dir / f"{slug}_raw.mp4"
+        final.write_videofile(
+            str(out_path),
+            fps=self.fps,
+            codec="libx264",
+            audio_codec="aac",
+            preset="fast",
+            threads=4
+        )
+        return str(out_path)
+FFmpeg Command Reference
+# Convert to proper Shorts format
+ffmpeg -i input.mp4 \
+  -vf "scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:-1:-1" \
+  -c:v libx264 -crf 23 -preset fast \
+  -c:a aac -b:a 192k \
+  -movflags +faststart \
+  output_shorts.mp4
+# Add fade in/out
+ffmpeg -i input.mp4 \
+  -vf "fade=t=in:st=0:d=0.5,fade=t=out:st=44:d=1" \
+  output_faded.mp4
+# Boost audio if too quiet
+ffmpeg -i input.mp4 -af "loudnorm=I=-16:TP=-1.5:LRA=11" output_loud.mp4
+PHASE 9 — Subtitle & Caption Automation
+Goal
+Generate word-level animated captions synced to audio. Bold, colorful, center-screen captions are critical for Shorts retention.
+Tools
+Tool
+Accuracy
+Cost
+OpenAI Whisper
+⭐⭐⭐⭐⭐
+Free (local)
+AssemblyAI
+⭐⭐⭐⭐⭐
+$0.37/hr
+Rev.ai
+⭐⭐⭐⭐
+$0.35/hr
+Implementation
+# phases/p09_captions/subtitle_generator.py
+import whisper, json, subprocess
+from pathlib import Path
+class SubtitleGenerator:
+    def __init__(self):
+        # Load Whisper model (runs locally, free)
+        self.model = whisper.load_model("base")  # or "small" for better accuracy
+        self.output_dir = Path("data/captions")
+        self.output_dir.mkdir(parents=True, exist_ok=True)
+    def transcribe_with_timestamps(self, audio_path):
+        """Get word-level timestamps using Whisper."""
+        result = self.model.transcribe(
+            audio_path,
+            word_timestamps=True,
+            language="en"
+        )
+        
+        words = []
+        for segment in result["segments"]:
+            for word_data in segment.get("words", []):
+                words.append({
+                    "word": word_data["word"].strip(),
+                    "start": word_data["start"],
+                    "end": word_data["end"]
+                })
+        return words
+    def words_to_srt(self, words, output_path, words_per_caption=3):
+        """Group words into caption blocks."""
+        captions = []
+        for i in range(0, len(words), words_per_caption):
+            group = words[i:i+words_per_caption]
+            if not group:
+                continue
+            start = group[0]["start"]
+            end = group[-1]["end"]
+            text = " ".join(w["word"] for w in group).upper()
+            captions.append((start, end, text))
+        with open(output_path, "w") as f:
+            for idx, (start, end, text) in enumerate(captions, 1):
+                f.write(f"{idx}\n")
+                f.write(f"{self._fmt_time(start)} --> {self._fmt_time(end)}\n")
+                f.write(f"{text}\n\n")
+        return output_path
+    def burn_captions_ffmpeg(self, video_path, srt_path, output_path):
+        """Burn subtitles into video with YouTube Shorts style."""
+        subtitle_style = (
+            "FontName=Arial Black,"
+            "FontSize=18,"
+            "PrimaryColour=&H00FFFFFF,"  # white
+            "OutlineColour=&H00000000,"  # black outline
+            "BorderStyle=3,"
+            "Outline=3,"
+            "Shadow=0,"
+            "Alignment=2,"  # center bottom
+            "MarginV=400"   # push up from bottom
+        )
+        cmd = [
+            "ffmpeg", "-i", str(video_path),
+            "-vf", f"subtitles={srt_path}:force_style='{subtitle_style}'",
+            "-c:a", "copy",
+            str(output_path), "-y"
+        ]
+        subprocess.run(cmd, check=True)
+        return output_path
+    def _fmt_time(self, seconds):
+        h = int(seconds // 3600)
+        m = int((seconds % 3600) // 60)
+        s = int(seconds % 60)
+        ms = int((seconds % 1) * 1000)
+        return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
+PHASE 10 — Thumbnail & Metadata Generation
+Goal
+Generate a click-worthy thumbnail and complete YouTube metadata (title, description, tags, chapters).
+# phases/p10_metadata/metadata_generator.py
+from openai import OpenAI
+from PIL import Image, ImageDraw, ImageFont
+import json, textwrap
+from pathlib import Path
+METADATA_PROMPT = """
+Generate YouTube Shorts metadata for this video.
+Script title: {title}
+Topic: {topic}
+Tags from script: {tags}
+Hook: {hook}
+Return JSON:
+{{
+  "youtube_title": "Catchy title under 60 chars with emoji",
+  "description": "First line is a hook. Then 3-4 lines of context. Include relevant hashtags. Under 500 chars total.",
+  "tags": ["tag1", "tag2", ...],  // 15-20 tags, mix broad and specific
+  "hashtags": ["#Shorts", "#AI", "#MachineLearning"],
+  "category_id": "28",  // Science & Technology
+  "default_language": "en",
+  "thumbnail_text": "Bold 3-5 word headline for thumbnail",
+  "thumbnail_subtext": "Short supporting line"
+}}
+"""
+class MetadataGenerator:
+    def __init__(self, api_key):
+        self.client = OpenAI(api_key=api_key)
+        self.output_dir = Path("data/thumbnails")
+        self.output_dir.mkdir(parents=True, exist_ok=True)
+    def generate_metadata(self, script_file):
+        with open(script_file) as f:
+            script = json.load(f)
+        response = self.client.chat.completions.create(
+            model="gpt-4o-mini",
+            messages=[{"role": "user", "content": METADATA_PROMPT.format(
+                title=script["title"],
+                topic=script.get("topic", script["title"]),
+                tags=script.get("tags", []),
+                hook=script["hook"]
+            )}],
+            response_format={"type": "json_object"},
+            temperature=0.7
+        )
+        metadata = json.loads(response.choices[0].message.content)
+        
+        # Save metadata
+        meta_path = self.output_dir / f"{Path(script_file).stem}_metadata.json"
+        with open(meta_path, "w") as f:
+            json.dump(metadata, f, indent=2)
+        
+        return metadata, str(meta_path)
+    def generate_thumbnail(self, video_path, metadata, script_file):
+        """Extract frame from video and overlay text."""
+        import subprocess
+        
+        slug = Path(script_file).stem
+        frame_path = self.output_dir / f"{slug}_frame.jpg"
+        thumb_path = self.output_dir / f"{slug}_thumbnail.jpg"
+        # Extract best frame (at 3 seconds)
+        subprocess.run([
+            "ffmpeg", "-i", str(video_path),
+            "-ss", "3", "-vframes", "1",
+            "-vf", "scale=1280:720",
+            str(frame_path), "-y"
+        ], check=True)
+        # Overlay text
+        img = Image.open(frame_path)
+        img = img.resize((1280, 720))
+        draw = ImageDraw.Draw(img)
+        # Dark overlay for readability
+        overlay = Image.new("RGBA", img.size, (0, 0, 0, 140))
+        img = Image.alpha_composite(img.convert("RGBA"), overlay).convert("RGB")
+        draw = ImageDraw.Draw(img)
+        # Title text
+        try:
+            font_big = ImageFont.truetype("assets/fonts/Arial_Black.ttf", 72)
+            font_sm = ImageFont.truetype("assets/fonts/Arial.ttf", 36)
+        except:
+            font_big = ImageFont.load_default()
+            font_sm = font_big
+        title = metadata["thumbnail_text"]
+        draw.text((640, 300), title, font=font_big, fill="white",
+                  anchor="mm", stroke_width=3, stroke_fill="black")
+        draw.text((640, 420), metadata["thumbnail_subtext"],
+                  font=font_sm, fill="#FFD700", anchor="mm")
+        img.save(str(thumb_path), quality=95)
+        return str(thumb_path)
+PHASE 11 — YouTube Upload Automation
+Goal
+Automatically upload the finished video with all metadata to YouTube using the YouTube Data API v3.
+OAuth Setup (One-time)
+# 1. Go to console.cloud.google.com
+# 2. Create project → Enable "YouTube Data API v3"
+# 3. Create OAuth 2.0 credentials (Desktop app)
+# 4. Download client_secret.json to config/
+# 5. First-time auth (run once, generates token.json)
+python phases/p11_upload/auth.py
+Implementation
+# phases/p11_upload/youtube_uploader.py
+from googleapiclient.discovery import build
+from googleapiclient.http import MediaFileUpload
+from google.oauth2.credentials import Credentials
+from google.auth.transport.requests import Request
+from google_auth_oauthlib.flow import InstalledAppFlow
+import json
+from pathlib import Path
+SCOPES = ["https://www.googleapis.com/auth/youtube.upload",
+          "https://www.googleapis.com/auth/youtube"]
+class YouTubeUploader:
+    def __init__(self):
+        self.youtube = self._authenticate()
+        self.output_dir = Path("data/uploads")
+        self.output_dir.mkdir(parents=True, exist_ok=True)
+    def _authenticate(self):
+        creds = None
+        token_path = Path("config/token.json")
+        secret_path = Path("config/client_secret.json")
+        if token_path.exists():
+            creds = Credentials.from_authorized_user_file(
+                str(token_path), SCOPES)
+        if not creds or not creds.valid:
+            if creds and creds.expired and creds.refresh_token:
+                creds.refresh(Request())
+            else:
+                flow = InstalledAppFlow.from_client_secrets_file(
+                    str(secret_path), SCOPES)
+                creds = flow.run_local_server(port=0)
+            with open(token_path, "w") as f:
+                f.write(creds.to_json())
+        return build("youtube", "v3", credentials=creds)
+    def upload_short(self, video_path, thumbnail_path, metadata):
+        """Upload video as YouTube Short."""
+        body = {
+            "snippet": {
+                "title": metadata["youtube_title"],
+                "description": metadata["description"],
+                "tags": metadata["tags"],
+                "categoryId": metadata.get("category_id", "28"),
+                "defaultLanguage": "en",
+                "defaultAudioLanguage": "en"
+            },
+            "status": {
+                "privacyStatus": "public",  # or "private" for testing
+                "selfDeclaredMadeForKids": False,
+                "madeForKids": False
+            }
+        }
+        insert_request = self.youtube.videos().insert(
+            part=",".join(body.keys()),
+            body=body,
+            media_body=MediaFileUpload(
+                str(video_path),
+                chunksize=-1,
+                resumable=True,
+                mimetype="video/mp4"
+            )
+        )
+        print("
+📤
+ Uploading to YouTube...")
+        response = None
+        while response is None:
+            status, response = insert_request.next_chunk()
+            if status:
+                print(f"  Progress: {int(status.progress() * 100)}%")
+        video_id = response["id"]
+        print(f"
+✅
+ Uploaded: https://youtube.com/shorts/{video_id}")
+        # Upload thumbnail
+        if thumbnail_path and Path(thumbnail_path).exists():
+            self.youtube.thumbnails().set(
+                videoId=video_id,
+                media_body=MediaFileUpload(thumbnail_path, mimetype="image/jpeg")
+            ).execute()
+            print("
+✅
+ Thumbnail uploaded")
+        # Save upload record
+        record = {
+            "video_id": video_id,
+            "title": metadata["youtube_title"],
+            "url": f"https://youtube.com/shorts/{video_id}",
+            "uploaded_at": str(Path(video_path).stat().st_mtime)
+        }
+        record_path = self.output_dir / f"{video_id}.json"
+        with open(record_path, "w") as f:
+            json.dump(record, f, indent=2)
+        return video_id
+PHASE 12 — Analytics & Feedback Loop
+Goal
+Fetch video performance data 24h, 48h, and 7d after upload. Feed insights back into topic scoring to improve future videos.
+# phases/p12_analytics/analytics_collector.py
+import json, sqlite3
+from datetime import datetime, timedelta
+from pathlib import Path
+class AnalyticsCollector:
+    def __init__(self, youtube_service):
+        self.youtube = youtube_service
+        self.db_path = Path("data/analytics/performance.db")
+        self._init_db()
+    def _init_db(self):
+        conn = sqlite3.connect(self.db_path)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS video_performance (
+                video_id TEXT PRIMARY KEY,
+                title TEXT,
+                topic TEXT,
+                views INTEGER,
+                likes INTEGER,
+                comments INTEGER,
+                watch_time_minutes REAL,
+                avg_view_duration REAL,
+                click_through_rate REAL,
+                subscriber_gain INTEGER,
+                fetched_at TEXT
+            )
+        """)
+        conn.commit()
+        conn.close()
+    def fetch_metrics(self, video_id):
+        response = self.youtube.videos().list(
+            part="statistics,contentDetails",
+            id=video_id
+        ).execute()
+        stats = response["items"][0]["statistics"]
+        return {
+            "video_id": video_id,
+            "views": int(stats.get("viewCount", 0)),
+            "likes": int(stats.get("likeCount", 0)),
+            "comments": int(stats.get("commentCount", 0)),
+            "fetched_at": datetime.now().isoformat()
+        }
+    def compute_feedback_scores(self):
+        """Analyze what's working to improve topic scoring."""
+        conn = sqlite3.connect(self.db_path)
+        cursor = conn.execute("""
+            SELECT topic, AVG(views), AVG(likes), AVG(click_through_rate)
+            FROM video_performance
+            WHERE fetched_at > datetime('now', '-30 days')
+            GROUP BY topic
+            ORDER BY AVG(views) DESC
+        """)
+        insights = [{
+            "topic_cluster": row[0],
+            "avg_views": row[1],
+            "avg_likes": row[2],
+            "avg_ctr": row[3]
+        } for row in cursor.fetchall()]
+        conn.close()
+        return insights
+PHASE 13 — Full Workflow Orchestration
+Goal
+Connect all phases into a single master pipeline that runs end-to-end automatically.
+Master Pipeline
+# orchestration/master_pipeline.py
+import json, logging
+from pathlib import Path
+from datetime import datetime
+# Import all phases
+from phases.p02_trends.trend_scraper import TrendScraper
+from phases.p03_scoring.topic_scorer import TopicScorer
+from phases.p04_scripts.script_generator import ScriptGenerator
+from phases.p05_dialogue.dialogue_enricher import enrich_dialogue
+from phases.p06_voice.voice_generator import VoiceGenerator
+from phases.p07_avatar.avatar_generator import DIDGenerator
+from phases.p08_video.video_editor import VideoEditor
+from phases.p09_captions.subtitle_generator import SubtitleGenerator
+from phases.p10_metadata.metadata_generator import MetadataGenerator
+from phases.p11_upload.youtube_uploader import YouTubeUploader
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(message)s",
+    handlers=[
+        logging.FileHandler("logs/pipeline.log"),
+        logging.StreamHandler()
+    ]
+)
+def run_pipeline(config, dry_run=False):
+    log = logging.getLogger("pipeline")
+    run_id = datetime.now().strftime("%Y%m%d_%H%M%S")
+    log.info(f"
+🚀
+ Pipeline run {run_id} started")
+    try:
+        # Phase 2: Trends
+        log.info("Phase 2: Scraping trends...")
+        scraper = TrendScraper(config)
+        raw_topics_file = scraper.run()
+        # Phase 3: Scoring
+        log.info("Phase 3: Scoring topics...")
+        scorer = TopicScorer(config["OPENAI_API_KEY"])
+        selected_file = scorer.filter_and_rank(raw_topics_file, top_n=3)
+        with open(selected_file) as f:
+            topics = json.load(f)
+        for topic in topics[:2]:  # process top 2 topics
+            log.info(f"Processing: {topic['topic'][:50]}")
+            try:
+                # Phase 4: Script
+                gen = ScriptGenerator(config["OPENAI_API_KEY"])
+                script_file = gen.generate(topic)
+                # Phase 5: Dialogue enrichment
+                enrich_dialogue(script_file, config["OPENAI_API_KEY"])
+                # Phase 6: Voice
+                voice_gen = VoiceGenerator(config)
+                audio_path, timings_file = voice_gen.merge_audio_track(script_file)
+                # Phase 7: Avatars
+                avatar_gen = DIDGenerator(config["DID_API_KEY"])
+                avatar_a = avatar_gen.create_talking_video(audio_path, "A")
+                avatar_b = avatar_gen.create_talking_video(audio_path, "B")
+                # Phase 8: Video editing
+                editor = VideoEditor(config)
+                raw_video = editor.compose_video(
+                    script_file, audio_path, avatar_a, avatar_b, timings_file)
+                # Phase 9: Captions
+                sub_gen = SubtitleGenerator()
+                words = sub_gen.transcribe_with_timestamps(audio_path)
+                srt_path = sub_gen.words_to_srt(words, raw_video.replace(".mp4", ".srt"))
+                final_video = sub_gen.burn_captions_ffmpeg(
+                    raw_video, srt_path, raw_video.replace("_raw.mp4", "_final.mp4"))
+                # Phase 10: Metadata + thumbnail
+                meta_gen = MetadataGenerator(config["OPENAI_API_KEY"])
+                metadata, _ = meta_gen.generate_metadata(script_file)
+                thumbnail = meta_gen.generate_thumbnail(final_video, metadata, script_file)
+                if not dry_run:
+                    # Phase 11: Upload
+                    uploader = YouTubeUploader()
+                    video_id = uploader.upload_short(final_video, thumbnail, metadata)
+                    log.info(f"
+✅
+ Uploaded: youtube.com/shorts/{video_id}")
+                else:
+                    log.info(f"
+🧪
+ Dry run complete: {final_video}")
+            except Exception as e:
+                log.error(f"
+❌
+ Failed for topic '{topic['topic']}': {e}", exc_info=True)
+                continue  # don't break full run on single topic failure
+    except Exception as e:
+        log.critical(f"Pipeline failure: {e}", exc_info=True)
+        raise
+    log.info(f"
+✅
+ Pipeline run {run_id} complete")
+if __name__ == "__main__":
+    import os
+    from dotenv import load_dotenv
+    load_dotenv("config/.env")
+    config = dict(os.environ)
+    run_pipeline(config, dry_run=False)
+Scheduling (cron + n8n)
+# Run twice daily via cron
+crontab -e
+# Add:
+0 9 * * *  cd /home/user/shorts-factory && .venv/bin/python orchestration/master_pipeline.py
+0 18 * * * cd /home/user/shorts-factory && .venv/bin/python orchestration/master_pipeline.py
+n8n Workflow (visual alternative)
+Start n8n and import this workflow structure:
+Schedule Trigger (every 12h)
+  → HTTP Request (POST /api/run-pipeline)
+  → IF (success)
+    → TRUE  → Send Telegram notification "
+✅
+ Video uploaded"
+    → FALSE → Send Telegram alert "
+❌
+ Pipeline failed" + log excerpt
+PHASE 14 — Production Deployment
+Option A: Local PC (Development)
+# Run with screen to persist after SSH disconnect
+screen -S pipeline
+python orchestration/master_pipeline.py
+# Ctrl+A, D to detach
+Option B: VPS (Recommended — $6–12/mo)
+# Recommended: Hetzner CX21 (4 vCPU, 8GB RAM) = $7/mo
+# or DigitalOcean Droplet $12/mo
+# Setup
+apt update && apt install -y python3.11 python3.11-venv ffmpeg nodejs npm
+npm install -g n8n pm2
+# Deploy
+git clone your-repo && cd shorts-factory
+python3.11 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+# Run with PM2 (auto-restart)
+pm2 start "python orchestration/master_pipeline.py" --name shorts-factory
+pm2 startup && pm2 save
+Option C: Docker
+# docker/Dockerfile
+FROM python:3.11-slim
+RUN apt-get update && apt-get install -y ffmpeg && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY . .
+CMD ["python", "orchestration/master_pipeline.py"]
+# Build and run
+docker build -t shorts-factory .
+docker run -d \
+  --env-file config/.env \
+  -v $(pwd)/data:/app/data \
+  -v $(pwd)/logs:/app/logs \
+  --name shorts-factory \
+  shorts-factory
+Option D: Cloud GPU (for local Whisper/SadTalker)
+# RunPod / Vast.ai — $0.15-0.50/hr for RTX 3090
+# Only run GPU phases when needed, shut down after
+# Use spot instances for batch processing
+# Estimated cost: <$1/day for 2 videos with GPU avatar
+PHASE 15 — Scaling & Optimization
+Cost Analysis (Per Video)
+Component
+Free Option
+Paid Option
+Trend research
+$0 (Reddit + HN)
+$5/mo SerpAPI
+Topic scoring
+~$0.01 (GPT-4o-mini)
+—
+Script generation
+~$0.05 (GPT-4o)
+—
+Voice (TTS)
+$0 Edge-TTS
+$0.10 ElevenLabs
+Avatar
+$0 static
+$0.30 D-ID
+Captions
+$0 Whisper
+—
+Metadata
+~$0.01
+—
+Upload
+$0
+—
+Total per video
+~$0.07
+~$0.50
+At 2/day (monthly)
+~$4
+~$30
+Scaling to Multiple Channels
+# config/channels.yaml
+channels:
+  - id: "UCxxx1"
+    name: "AI Explained"
+    language: "en"
+    topics: ["AI", "ML", "Automation"]
+    voice_a: "voice_id_1"
+    voice_b: "voice_id_2"
+    
+  - id: "UCxxx2"
+    name: "AI Hindi"
+    language: "hinglish"
+    topics: ["AI", "Tech"]
+    voice_a: "voice_id_3"
+    voice_b: "voice_id_4"
+Performance Optimization
+# Parallelize independent phases with asyncio
+# Phase 6 (voice) and Phase 7 (avatar) can run simultaneously
+# Use Redis queue for job management
+pip install celery redis
+# Batch Whisper transcription (process multiple files at once)
+# Use faster-whisper for 4x speed improvement
+pip install faster-whisper
+YouTube Policy Checklist
+✅
+ All content is original AI-generated (not re-used)
+✅
+ No copyrighted music (use YouTube Audio Library or Pixabay)
+✅
+ No misleading thumbnails (auto-extracted from video)
+✅
+ Subtitles aid accessibility (Shorts-friendly)
+✅
+ Tags are relevant, not spammy
+✅
+ Description includes hashtag #Shorts for classification
+✅
+ Videos > 15s for monetization eligibility
+⚠️
+ AI-generated content label — YouTube may require disclosure; add "Made with AI" in description
+⚠️
+ Upload no more than 5–10 Shorts/day to avoid spam detection
+Failure Recovery
+# orchestration/retry_manager.py
+import time, logging
+def with_retry(fn, max_retries=3, delay=10):
+    """Retry a phase on failure with exponential backoff."""
+    for attempt in range(max_retries):
+        try:
+            return fn()
+        except Exception as e:
+            if attempt == max_retries - 1:
+                raise
+            wait = delay * (2 ** attempt)
+            logging.warning(f"Retry {attempt+1}/{max_retries} after {wait}s: {e}")
+            time.sleep(wait)
+Quick-Start Checklist
+□ Phase 1:  Install Python 3.11, FFmpeg, Node.js, n8n
+□ Phase 1:  Create .env with all API keys
+□ Phase 2:  Test Reddit + HN scraping (python phases/p02_trends/trend_scraper.py)
+□ Phase 3:  Test topic scoring with 5 sample titles
+□ Phase 4:  Generate 1 test script and review quality
+□ Phase 5:  Enrich 1 script with emotion metadata
+□ Phase 6:  Generate test audio with Edge-TTS (free)
+□ Phase 7:  Create test avatar (use D-ID free trial)
+□ Phase 8:  Compose 1 test video with MoviePy
+□ Phase 9:  Burn captions with Whisper + FFmpeg
+□ Phase 10: Generate metadata + thumbnail
+□ Phase 11: Upload 1 video as PRIVATE to YouTube
+□ Phase 12: Fetch analytics after 24h
+□ Phase 13: Run full pipeline end-to-end (dry_run=True first)
+□ Phase 14: Deploy to VPS with PM2
+□ Phase 15: Enable scheduling, monitor for 1 week
+This is your complete production blueprint. Each phase is independently testable — start with Phase 1 and verify it works before moving forward. The modular design means you can swap ElevenLabs for Edge-TTS, D-ID for HeyGen, or GPT-4o for Claude without touching other phases.
+The realistic production timeline is 
+2–3 weeks
+ to get your first automated video live, then 1 week to dial in quality and scheduling.

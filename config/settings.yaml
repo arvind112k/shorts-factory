@@ -1,0 +1,28 @@
+video:
+  width: 1080
+  height: 1920
+  fps: 30
+  duration_min: 30
+  duration_max: 60
+  format: mp4
+
+content:
+  topics_per_run: 10
+  top_topics_selected: 3
+  language: "en"
+  style: "conversational"
+
+schedule:
+  videos_per_day: 2
+  upload_time: "10:00"
+  timezone: "Asia/Kolkata"
+
+characters:
+  A:
+    name: "Alex"
+    role: "curious_beginner"
+    voice_id: "${ELEVENLABS_VOICE_A}"
+  B:
+    name: "Sam"
+    role: "expert_explainer"
+    voice_id: "${ELEVENLABS_VOICE_B}"
